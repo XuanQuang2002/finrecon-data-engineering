@@ -6,3 +6,4 @@ output/
 logs/
 incidents/
 *.building
+CLAUDE.md
