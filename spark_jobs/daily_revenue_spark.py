@@ -23,8 +23,19 @@ from pyspark.sql import functions as F
 
 def daily_revenue(tx: DataFrame, merchants: DataFrame) -> DataFrame:
     """Grain: 1 dòng / (business_date, merchant_id). Tiền là long (VND), không dùng double."""
-    # TODO (Buổi 2): bản PySpark của daily_merchant_revenue — prompt P2.4
-    raise NotImplementedError("TODO Buổi 2: daily_revenue")
+    mer = F.broadcast(merchants.select("merchant_id", "category", F.col("fee_rate_bps").cast("long")))
+    df = (tx.join(mer, "merchant_id", "left")
+          .withColumn("is_success", (F.col("status") == "SUCCESS").cast("long"))
+          .withColumn("gross", F.col("amount_vnd").cast("long") * F.col("is_success"))
+          .withColumn("fee", F.floor(F.col("gross") * F.col("fee_rate_bps") / 10_000).cast("long")))
+    return (df.groupBy("business_date", "merchant_id", "category")
+            .agg(F.count("txn_id").alias("txn_count"), F.sum("is_success").alias("success_count"),
+                 F.sum("gross").alias("gross_vnd"), F.sum("fee").alias("fee_vnd"))
+            .withColumn("net_vnd", F.col("gross_vnd") - F.col("fee_vnd"))
+            .withColumn("success_rate", F.round(F.col("success_count") / F.col("txn_count"), 4))
+            .select("business_date", "merchant_id", "category", "txn_count", "success_count",
+                    "gross_vnd", "fee_vnd", "net_vnd", "success_rate")
+            .orderBy("business_date", "merchant_id"))
 
 
 def main(root: Path) -> None:

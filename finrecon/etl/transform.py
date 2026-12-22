@@ -30,8 +30,23 @@ def _parse_utc(value: str) -> datetime | None:
 
 
 def _reject_reason(row: pd.Series) -> str | None:
-    # TODO (Buổi 2): trả về mã lỗi đầu tiên của dòng hoặc None — prompt P2.1
-    raise NotImplementedError("TODO Buổi 2: _reject_reason")
+    if not row["txn_id"]:
+        return "missing_txn_id"
+    if not row["merchant_id"]:
+        return "missing_merchant_id"
+    if not row["amount_vnd"].lstrip("-").isdecimal():   # "99.5", "1,250,000" fail
+        return "amount_not_integer"
+    if int(row["amount_vnd"]) <= 0:
+        return "amount_not_positive"
+    if row["currency"] != "VND":
+        return "unsupported_currency"
+    if row["status"] not in VALID_STATUS:
+        return "invalid_status"
+    if row["channel"] not in VALID_CHANNEL:
+        return "invalid_channel"
+    if _parse_utc(row["txn_time"]) is None:
+        return "timezone_missing_or_invalid"
+    return None
 
 
 def clean_transactions(raw: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
@@ -74,11 +89,29 @@ def reconcile(tx: pd.DataFrame, st: pd.DataFrame) -> pd.DataFrame:
     Kết quả: MATCHED | AMOUNT_MISMATCH | MISSING_IN_BANK | ORPHAN_IN_BANK.
     Dùng FULL OUTER JOIN để không bỏ sót phía nào.
     """
-    # TODO (Buổi 2): FULL OUTER JOIN theo txn_id, 4 kết quả — prompt P2.2
-    raise NotImplementedError("TODO Buổi 2: reconcile")
+    gw = tx[tx["status"] == "SUCCESS"][["txn_id", "merchant_id", "business_date", "amount_vnd"]]
+    bank = st[["txn_id", "bank_ref", "settle_date", "settled_amount_vnd"]]
+    df = gw.merge(bank, on="txn_id", how="outer", indicator=True).rename(
+        columns={"amount_vnd": "gateway_amount_vnd", "settled_amount_vnd": "bank_amount_vnd"})
+    df["gateway_amount_vnd"] = df["gateway_amount_vnd"].astype("Int64")
+    df["bank_amount_vnd"] = df["bank_amount_vnd"].astype("Int64")
+    df["diff_vnd"] = df["gateway_amount_vnd"].fillna(0) - df["bank_amount_vnd"].fillna(0)
+    df["result"] = "MATCHED"
+    df.loc[df["diff_vnd"] != 0, "result"] = "AMOUNT_MISMATCH"
+    df.loc[df["_merge"] == "left_only", "result"] = "MISSING_IN_BANK"
+    df.loc[df["_merge"] == "right_only", "result"] = "ORPHAN_IN_BANK"
+    return df.drop(columns="_merge").sort_values("txn_id").reset_index(drop=True)
 
 
 def daily_merchant_revenue(tx: pd.DataFrame, merchants: pd.DataFrame) -> pd.DataFrame:
     """Doanh thu theo (business_date, merchant). Grain: 1 dòng / ngày / merchant."""
-    # TODO (Buổi 2): group by business_date, merchant_id; phí làm tròn xuống từng giao dịch — prompt P2.2
-    raise NotImplementedError("TODO Buổi 2: daily_merchant_revenue")
+    df = tx.merge(merchants[["merchant_id", "category", "fee_rate_bps"]], on="merchant_id", how="left")
+    df["is_success"] = (df["status"] == "SUCCESS").astype("int64")
+    df["gross"] = df["amount_vnd"] * df["is_success"]
+    df["fee"] = df["gross"] * df["fee_rate_bps"] // 10_000
+    out = df.groupby(["business_date", "merchant_id", "category"], as_index=False, dropna=False).agg(
+        txn_count=("txn_id", "count"), success_count=("is_success", "sum"),
+        gross_vnd=("gross", "sum"), fee_vnd=("fee", "sum"))
+    out["net_vnd"] = out["gross_vnd"] - out["fee_vnd"]
+    out["success_rate"] = (out["success_count"] / out["txn_count"]).round(4)
+    return out

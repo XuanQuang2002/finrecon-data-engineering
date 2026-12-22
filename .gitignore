@@ -7,3 +7,4 @@ logs/
 incidents/
 *.building
 CLAUDE.md
+.venv/

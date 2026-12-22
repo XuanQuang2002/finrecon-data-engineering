@@ -4,6 +4,6 @@ pandas>=2.0
 pyyaml>=6.0
 pytest>=7.4
 # Tuy chon:
-#   pyspark>=3.5      -> Buoi 2 (PySpark), can Java 17
+pyspark>=3.5,<4.1      # -> Buoi 2 (PySpark), can Java 17
 #   apache-airflow    -> Buoi 2 (DAG), nen chay bang Docker/Astro CLI
 #   ruff              -> lint trong CI (Buoi 8)
