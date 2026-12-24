@@ -74,6 +74,22 @@ etl_generate:
           return g.drop(columns="total").sort_values("refund_rate", ascending=False)
       ```
 
+  - match: ["failure_rate_by_channel"]
+    response: |
+      ```python
+      import pandas as pd
+
+
+      def failure_rate_by_channel(tx: pd.DataFrame) -> pd.DataFrame:
+          """Tỷ lệ thất bại = FAILED / tổng giao dịch của kênh (mọi trạng thái)."""
+          g = tx.groupby("channel").agg(
+              txn_count=("status", "size"),
+              failed_count=("status", lambda s: int((s == "FAILED").sum())),
+          ).reset_index()
+          g["failure_rate"] = (g["failed_count"] / g["txn_count"]).round(4)
+          return g.sort_values(["failure_rate", "channel"], ascending=[False, True]).reset_index(drop=True)
+      ```
+
 dq_suggest_rules:
   - match: ["bảng: transactions"]
     response: |

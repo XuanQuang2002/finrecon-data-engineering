@@ -32,8 +32,17 @@ def strip_comments(sql: str) -> str:
 
 
 def check_sql(sql: str) -> str:
-    # TODO (Buổi 3): 1 câu lệnh, chỉ SELECT/WITH, chặn từ khoá ghi — prompt P3.1
-    raise NotImplementedError("TODO Buổi 3: check_sql")
+    s = strip_comments(sql).strip().rstrip(";").strip()
+    if not s:
+        raise GuardError("SQL rỗng")
+    if ";" in s:
+        raise GuardError("chỉ cho phép một câu lệnh")
+    if not re.match(r"(select|with)\b", s, re.I):
+        raise GuardError("chỉ cho phép SELECT/WITH")
+    m = FORBIDDEN.search(re.sub(r"'[^']*'", "''", s))
+    if m:
+        raise GuardError(f"từ khoá bị cấm: {m.group(0)}")
+    return s
 
 
 def run_readonly(db_path: Path, sql: str, max_rows: int = 200, timeout_s: float = 5.0,

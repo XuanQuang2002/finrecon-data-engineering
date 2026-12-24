@@ -1,0 +1,36 @@
+# Spec cho ETL Development Agent (Lab 3.4). Ví dụ do NGƯỜI viết -> oracle để test code AI sinh.
+name: failure_rate_by_channel
+function: failure_rate_by_channel
+description: >
+  Tính tỷ lệ thất bại theo kênh thanh toán: failure_rate = số giao dịch FAILED /
+  tổng số giao dịch của kênh (mọi trạng thái, kể cả PENDING, REFUNDED).
+  Kênh không có giao dịch FAILED thì failure_rate = 0.0. Làm tròn 4 chữ số.
+  Sắp xếp theo failure_rate giảm dần, rồi channel tăng dần.
+inputs:
+  tx: "DataFrame cột txn_id, channel, status, amount_vnd"
+output_columns: [channel, txn_count, failed_count, failure_rate]
+examples:
+  - name: co_ban
+    input:
+      tx:
+        txn_id: [T1, T2, T3, T4, T5, T6]
+        channel: [QR, QR, QR, QR, CARD, CARD]
+        status: [SUCCESS, FAILED, PENDING, REFUNDED, FAILED, SUCCESS]
+        amount_vnd: [100, 100, 100, 100, 50, 50]
+    expected:
+      channel: [CARD, QR]
+      txn_count: [2, 4]
+      failed_count: [1, 1]
+      failure_rate: [0.5, 0.25]
+  - name: kenh_chi_co_pending
+    input:
+      tx:
+        txn_id: [T1, T2, T3]
+        channel: [WALLET, WALLET, BANK_TRANSFER]
+        status: [PENDING, PENDING, FAILED]
+        amount_vnd: [10, 10, 10]
+    expected:
+      channel: [BANK_TRANSFER, WALLET]
+      txn_count: [1, 2]
+      failed_count: [1, 0]
+      failure_rate: [1.0, 0.0]

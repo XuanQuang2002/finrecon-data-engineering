@@ -33,8 +33,22 @@ def extract_code(text: str) -> str:
 
 def static_check(code: str, func_name: str) -> list[str]:
     """Kiểm tra an toàn + đúng interface trước khi chạy bất kỳ dòng code nào."""
-    # TODO (Buổi 3): duyệt AST: import, hàm cấm, đúng tên hàm — prompt P3.3
-    raise NotImplementedError("TODO Buổi 3: static_check")
+    try:
+        tree = ast.parse(code)
+    except SyntaxError as e:
+        return [f"syntax error: {e}"]
+    problems = []
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            mods = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""]
+            problems += [f"import không cho phép: {m}" for m in mods if m.split(".")[0] not in ALLOWED_IMPORTS]
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in BANNED_CALLS:
+            problems.append(f"gọi hàm bị cấm: {node.func.id}()")
+        elif isinstance(node, ast.Name) and node.id in BANNED_NAMES:
+            problems.append(f"dùng module bị cấm: {node.id}")
+    if not any(isinstance(n, ast.FunctionDef) and n.name == func_name for n in tree.body):
+        problems.append(f"không tìm thấy hàm {func_name}()")
+    return problems
 
 
 def run_examples(code: str, spec: dict) -> list[str]:
