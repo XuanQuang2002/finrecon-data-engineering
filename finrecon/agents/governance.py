@@ -5,6 +5,7 @@ Ba nguyên tắc:
 2. Human-in-the-loop: hành động có rủi ro (ghi, publish, đọc PII) cần người duyệt.
 3. Traceability: mọi bước được ghi audit log (ai, lúc nào, tool gì, input hash, kết quả).
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -46,8 +47,16 @@ class ApprovalStore:
         self.folder.mkdir(parents=True, exist_ok=True)
 
     def request(self, kind: str, payload: dict, requested_by: str, reason: str) -> dict:
-        req = {"id": uuid.uuid4().hex[:8], "kind": kind, "status": "PENDING", "requested_by": requested_by,
-               "reason": reason, "created_at": _now(), "digest": digest(payload), "payload": payload}
+        req = {
+            "id": uuid.uuid4().hex[:8],
+            "kind": kind,
+            "status": "PENDING",
+            "requested_by": requested_by,
+            "reason": reason,
+            "created_at": _now(),
+            "digest": digest(payload),
+            "payload": payload,
+        }
         (self.folder / f"{req['id']}.json").write_text(json.dumps(req, ensure_ascii=False, indent=2), "utf-8")
         AuditLog().write(requested_by, "approval_requested", request_id=req["id"], kind=kind, reason=reason)
         return req
@@ -56,8 +65,19 @@ class ApprovalStore:
         return json.loads((self.folder / f"{req_id}.json").read_text(encoding="utf-8"))
 
     def decide(self, req_id: str, reviewer: str, digest_seen: str, approve: bool, note: str = "") -> dict:
-        # TODO (Buổi 4): kiểm tra trạng thái, digest, separation of duties — prompt P4.1
-        raise NotImplementedError("TODO Buổi 4: ApprovalStore.decide")
+        req = self.get(req_id)
+        if req["status"] != "PENDING":
+            raise ValueError(f"yêu cầu đã ở trạng thái {req['status']}")
+        if digest_seen != req["digest"] or digest(req["payload"]) != req["digest"]:
+            raise ValueError("digest không khớp: nội dung đã thay đổi hoặc không phải bản đã xem")
+        if reviewer == req["requested_by"]:
+            raise ValueError("người yêu cầu không được tự duyệt")
+        req.update(status="APPROVED" if approve else "REJECTED", reviewer=reviewer, note=note, decided_at=_now())
+        (self.folder / f"{req_id}.json").write_text(json.dumps(req, ensure_ascii=False, indent=2), "utf-8")
+        AuditLog().write(
+            reviewer, "approval_decided", request_id=req_id, kind=req["kind"], status=req["status"], note=note
+        )
+        return req
 
     def is_approved(self, req_id: str) -> bool:
         req = self.get(req_id)

@@ -6,6 +6,7 @@ Hai kiểu điều phối được so sánh trong bài giảng:
 2. plan(): AGENT PLANNER — LLM tự chọn bước từ allowlist. Linh hoạt hơn nhưng phải
    kiểm tra TOÀN BỘ kế hoạch (tool hợp lệ, số bước, tham số) trước khi chạy.
 """
+
 from __future__ import annotations
 
 import json
@@ -29,13 +30,18 @@ MAX_STEPS = 5
 
 def _report(metrics: dict) -> str:
     r = metrics.get("reconciliation", {})
-    return "\n".join([
-        f"# Báo cáo đối soát — run {metrics['run_id']}", "",
-        f"- Trạng thái pipeline: **{metrics['status']}**, DQ score: {metrics.get('dq_score')}",
-        f"- MATCHED: {r.get('MATCHED', 0):,} | AMOUNT_MISMATCH: {r.get('AMOUNT_MISMATCH', 0)} | "
-        f"MISSING_IN_BANK: {r.get('MISSING_IN_BANK', 0)} | ORPHAN_IN_BANK: {r.get('ORPHAN_IN_BANK', 0)}",
-        f"- Giao dịch bị cách ly (quarantine): {sum(metrics.get('quarantine', {}).values())}", "",
-        "Đề nghị bộ phận Tài chính tra soát các giao dịch lệch theo bảng mart_reconciliation."])
+    return "\n".join(
+        [
+            f"# Báo cáo đối soát — run {metrics['run_id']}",
+            "",
+            f"- Trạng thái pipeline: **{metrics['status']}**, DQ score: {metrics.get('dq_score')}",
+            f"- MATCHED: {r.get('MATCHED', 0):,} | AMOUNT_MISMATCH: {r.get('AMOUNT_MISMATCH', 0)} | "
+            f"MISSING_IN_BANK: {r.get('MISSING_IN_BANK', 0)} | ORPHAN_IN_BANK: {r.get('ORPHAN_IN_BANK', 0)}",
+            f"- Giao dịch bị cách ly (quarantine): {sum(metrics.get('quarantine', {}).values())}",
+            "",
+            "Đề nghị bộ phận Tài chính tra soát các giao dịch lệch theo bảng mart_reconciliation.",
+        ]
+    )
 
 
 def daily_workflow(llm: LLM | None = None) -> dict:
@@ -51,6 +57,7 @@ def daily_workflow(llm: LLM | None = None) -> dict:
         record("run_pipeline", status=metrics["status"], dq_score=metrics["dq_score"])
     except Exception as e:  # noqa: BLE001
         from ..ops import rca
+
         triage = rca.analyze_logs_only(PATHS.logs / "pipeline.log", llm=llm)
         record("triage_incident", error=f"{type(e).__name__}: {e}", top_hypothesis=triage.get("top"))
         state["status"] = "NEEDS_HUMAN"
@@ -61,8 +68,9 @@ def daily_workflow(llm: LLM | None = None) -> dict:
     doc = doc_agent.generate_catalog(llm=llm)
     record("document", file=doc["file"], warnings=len(doc["warnings"]))
 
-    req = ApprovalStore().request("publish_report", {"report": _report(metrics)}, "orchestrator",
-                                  "Báo cáo gửi ra ngoài data team")
+    req = ApprovalStore().request(
+        "publish_report", {"report": _report(metrics)}, "orchestrator", "Báo cáo gửi ra ngoài data team"
+    )
     record("publish_report", status="WAITING_APPROVAL", approval=req["id"])
     state.update(status="WAITING_APPROVAL", approval=req["id"], digest=req["digest"])
     return state
@@ -83,5 +91,18 @@ def publish(approval_id: str) -> dict:
 
 def plan(goal: str, llm: LLM | None = None) -> dict:
     """LLM lập kế hoạch; kế hoạch bị từ chối nếu có bất kỳ bước nào vi phạm chính sách."""
-    # TODO (Buổi 4): kiểm tra TOÀN BỘ kế hoạch trước khi chạy — prompt P4.2
-    raise NotImplementedError("TODO Buổi 4: plan")
+    llm = llm or LLM()
+    messages = prompt_lib.load("agent.plan").render(
+        goal=goal, tools=json.dumps(ALLOWED_STEPS, ensure_ascii=False), max_steps=MAX_STEPS
+    )
+    steps = llm.chat("agent_plan", messages).json().get("steps", [])
+    tools = [s.get("tool") for s in steps]
+
+    violations = [f"tool không được phép: {t}" for t in tools if t not in ALLOWED_STEPS]
+    if not 1 <= len(steps) <= MAX_STEPS:
+        violations.append(f"số bước {len(steps)} ngoài khoảng [1, {MAX_STEPS}]")
+    if "publish_report" in tools[:-1]:
+        violations.append("publish_report phải là bước cuối cùng")
+
+    AuditLog().write("orchestrator", "plan_checked", goal=goal, tools=tools, violations=violations)
+    return {"goal": goal, "steps": steps, "approved_to_run": not violations, "violations": violations}

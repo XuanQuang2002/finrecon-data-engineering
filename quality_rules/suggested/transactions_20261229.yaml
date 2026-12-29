@@ -1,0 +1,90 @@
+status: PENDING_REVIEW
+rules:
+- id: raw_tx_id_not_null
+  column: txn_id
+  check: not_null
+  severity: error
+  rationale: Khoá chính; profile null_pct = 0 nên rule phải luôn đạt.
+  table: transactions
+  dry_run_failed_rows: null
+  dry_run_detail: 'chưa dry-run: rule engine là TODO Buổi 5'
+- id: raw_tx_id_unique
+  column: txn_id
+  check: unique
+  severity: error
+  rationale: Profile cho thấy duplicate_rows = 6 -> cần phát hiện bản ghi trùng.
+  table: transactions
+  dry_run_failed_rows: null
+  dry_run_detail: 'chưa dry-run: rule engine là TODO Buổi 5'
+- id: raw_merchant_not_null
+  column: merchant_id
+  check: not_null
+  severity: error
+  rationale: Profile có 4 giá trị rỗng ở merchant_id.
+  table: transactions
+  dry_run_failed_rows: null
+  dry_run_detail: 'chưa dry-run: rule engine là TODO Buổi 5'
+- id: raw_amount_positive
+  column: amount_vnd
+  check: range
+  params:
+    min: 1
+    max: 500000000
+  severity: error
+  rationale: Profile có negative = 3.
+  table: transactions
+  dry_run_failed_rows: null
+  dry_run_detail: 'chưa dry-run: rule engine là TODO Buổi 5'
+- id: raw_status_accepted
+  column: status
+  check: accepted_values
+  params:
+    values:
+    - SUCCESS
+    - FAILED
+    - REFUNDED
+    - PENDING
+  severity: error
+  rationale: Top values có 'SUCESS' (lỗi chính tả từ nguồn).
+  table: transactions
+  dry_run_failed_rows: null
+  dry_run_detail: 'chưa dry-run: rule engine là TODO Buổi 5'
+- id: raw_time_has_timezone
+  column: txn_time
+  check: regex
+  params:
+    pattern: \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|[+-]\d{2}:\d{2})
+  severity: error
+  rationale: Pattern '9999-99-99 99:99:99' (thiếu múi giờ) xuất hiện trong profile.
+  table: transactions
+  dry_run_failed_rows: null
+  dry_run_detail: 'chưa dry-run: rule engine là TODO Buổi 5'
+- id: raw_currency_vnd
+  column: currency
+  check: accepted_values
+  params:
+    values:
+    - VND
+  severity: warn
+  rationale: Hiện chỉ hỗ trợ VND.
+  table: transactions
+  dry_run_failed_rows: null
+  dry_run_detail: 'chưa dry-run: rule engine là TODO Buổi 5'
+- id: raw_merchant_format
+  column: merchant_id
+  check: regex
+  params:
+    pattern: M\d{3}
+  severity: warn
+  rationale: Pattern phổ biến 'A999'.
+  table: transactions
+  dry_run_failed_rows: null
+  dry_run_detail: 'chưa dry-run: rule engine là TODO Buổi 5'
+- id: raw_payment_method_not_null
+  column: payment_method
+  check: not_null
+  severity: warn
+  rationale: Phương thức thanh toán không được trống.
+  table: transactions
+  dry_run_failed_rows: null
+  dry_run_detail: 'chưa dry-run: rule engine là TODO Buổi 5'
