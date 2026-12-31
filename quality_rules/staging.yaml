@@ -109,3 +109,17 @@ rules:
       { values: [MATCHED, AMOUNT_MISMATCH, MISSING_IN_BANK, ORPHAN_IN_BANK] }
     severity: error
     rationale: Chỉ có 4 kết quả đối soát hợp lệ
+  - id: st_fee_max_2pct
+    table: stg_settlements
+    check: custom_sql
+    params:
+      sql: SELECT COUNT(*) FROM stg_settlements WHERE fee_vnd * 100 > settled_amount_vnd * 2
+    severity: error
+    rationale: Phí quyết toán không vượt quá 2% số tiền
+  - id: recon_matched_zero_diff
+    table: mart_reconciliation
+    check: custom_sql
+    params:
+      sql: SELECT COUNT(*) FROM mart_reconciliation WHERE result = 'MATCHED' AND diff_vnd <> 0
+    severity: error
+    rationale: Giao dịch MATCHED phải khớp tuyệt đối số tiền hai phía

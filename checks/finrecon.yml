@@ -1,0 +1,68 @@
+# SodaCL (Soda Core v3) chuyển từ quality_rules/staging.yaml. name = id của rule gốc.
+# severity error -> check fail; severity warn -> "warn: when ...".
+# Chuyển được 19/19 rule. Khác biệt so với rule engine:
+# - NULL: valid values / valid regex / valid min-max và "must exist in" của Soda bỏ qua NULL; engine tính là vi phạm.
+# - duplicate_count đếm số giá trị bị trùng; engine đếm mọi dòng trùng (keep=False).
+# - owner và rationale không được chuyển sang.
+checks for stg_transactions:
+  - missing_count(txn_id) = 0:
+      name: tx_id_not_null
+      missing regex: '^\s*$'
+  - duplicate_count(txn_id) = 0:
+      name: tx_id_unique
+  - invalid_count(amount_vnd) = 0:
+      name: tx_amount_positive
+      valid min: 1
+      valid max: 500000000
+  - invalid_count(status) = 0:
+      name: tx_status_accepted
+      valid values: [SUCCESS, FAILED, REFUNDED, PENDING]
+  - values in (merchant_id) must exist in dim_merchants (merchant_id):
+      name: tx_merchant_fk
+  - invalid_count(txn_id):
+      name: tx_id_format
+      valid regex: '^TX[0-9]{7}$'
+      warn: when > 0
+  - row_count:
+      name: tx_daily_volume
+      warn: when not between 1000 and 100000
+  - missing_percent(customer_id):
+      name: st_customer_null_pct
+      missing regex: '^\s*$'
+      warn: when > 1
+
+checks for stg_settlements:
+  - missing_count(txn_id) = 0:
+      name: st_txn_not_null
+      missing regex: '^\s*$'
+  - invalid_count(settled_amount_vnd) = 0:
+      name: st_amount_positive
+      valid min: 1
+  - duplicate_count(txn_id) = 0:
+      name: st_txn_unique
+  - duplicate_count(bank_ref) = 0:
+      name: st_bank_ref_unique
+  - invalid_count(settle_date) = 0:
+      name: st_settle_date_format
+      valid regex: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+  - invalid_count(fee_vnd) = 0:
+      name: st_fee_non_negative
+      valid min: 0
+  - row_count:
+      name: st_daily_volume
+      warn: when not between 1000 and 100000
+  - fee_over_2pct = 0:
+      name: st_fee_max_2pct
+      fee_over_2pct query: |
+        SELECT COUNT(*) FROM stg_settlements WHERE fee_vnd * 100 > settled_amount_vnd * 2
+
+checks for mart_reconciliation:
+  - duplicate_count(txn_id) = 0:
+      name: recon_txn_unique
+  - invalid_count(result) = 0:
+      name: recon_result_accepted
+      valid values: [MATCHED, AMOUNT_MISMATCH, MISSING_IN_BANK, ORPHAN_IN_BANK]
+  - matched_with_diff = 0:
+      name: recon_matched_zero_diff
+      matched_with_diff query: |
+        SELECT COUNT(*) FROM mart_reconciliation WHERE result = 'MATCHED' AND diff_vnd <> 0

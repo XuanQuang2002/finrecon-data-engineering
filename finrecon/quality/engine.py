@@ -18,6 +18,7 @@ Mỗi rule:
 from __future__ import annotations
 
 import re
+import sqlite3
 from dataclasses import dataclass, asdict
 from datetime import date
 from pathlib import Path
@@ -35,6 +36,7 @@ ALLOWED_CHECKS = {
     "foreign_key",
     "max_null_pct",
     "freshness_days",
+    "custom_sql",
 }
 REQUIRED_KEYS = {"id", "table", "check", "severity"}
 
@@ -75,7 +77,7 @@ def validate_rule(rule: dict) -> None:
         raise RuleError(f"rule {rule['id']}: check '{rule['check']}' không được hỗ trợ")
     if rule["severity"] not in {"error", "warn"}:
         raise RuleError(f"rule {rule['id']}: severity phải là error|warn")
-    if rule["check"] not in {"row_count_between", "freshness_days"} and not rule.get("column"):
+    if rule["check"] not in {"row_count_between", "freshness_days", "custom_sql"} and not rule.get("column"):
         raise RuleError(f"rule {rule['id']}: check {rule['check']} cần column")
 
 
@@ -102,7 +104,13 @@ def _run_one(rule: dict, tables: dict[str, pd.DataFrame], today: date | None) ->
     lo, hi = params.get("min", float("-inf")), params.get("max", float("inf"))
     if check == "row_count_between":
         return result(not lo <= len(df) <= hi, f"rows={len(df)}")
-
+    if check == "custom_sql":  # params.sql: SELECT COUNT(*) trả số dòng vi phạm
+        con = sqlite3.connect(":memory:")
+        for name, frame in tables.items():
+            frame.to_sql(name, con, index=False)
+        failed = con.execute(params["sql"]).fetchone()[0]
+        con.close()
+        return result(failed)
     target = params.get("column", column) if check == "freshness_days" else column
     if target not in df.columns:
         return result(0, "column not found", found=False)

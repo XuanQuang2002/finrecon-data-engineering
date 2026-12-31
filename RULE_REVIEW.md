@@ -57,6 +57,6 @@ Tổng: nhận 6, từ chối 3.
 
 ## Sau khi kích hoạt
 
-- 6 rule được nhận đã có trong `quality_rules/staging.yaml` (tổng 17 rule). Chạy lại pipeline: score 100.0, 0 error, 0 warning.
+- 6 rule được nhận đã có trong `quality_rules/staging.yaml`. Sau khi thêm 2 rule `custom_sql` ở Lab 5.5, tổng là 19 rule. Chạy lại pipeline: score 100.0, 0 error, 0 warning.
 - Drill `duplicate_resend` bị chặn bởi 2 rule: `st_txn_unique` và `recon_txn_unique`, mỗi rule 80 dòng vi phạm (40 giao dịch gửi lại, đếm cả bản gốc và bản gửi lại).
-- **Chưa kiểm tra được:** phí ≤ 2% và `MATCHED` có `diff_vnd = 0`. Hai điều kiện này cần check `custom_sql` (Lab 5.5).
+- **Bổ sung ở Lab 5.5:** `st_fee_max_2pct` (phí ≤ 2%) và `recon_matched_zero_diff` (`MATCHED` có `diff_vnd = 0`), dùng check `custom_sql`, mức error. Dry-run: 0 vi phạm.
