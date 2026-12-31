@@ -14,6 +14,7 @@ Mỗi rule:
     owner: data-team
     rationale: "Số tiền phải dương"
 """
+
 from __future__ import annotations
 
 import re
@@ -24,8 +25,17 @@ from pathlib import Path
 import pandas as pd
 import yaml
 
-ALLOWED_CHECKS = {"not_null", "unique", "accepted_values", "range", "regex",
-                  "row_count_between", "foreign_key", "max_null_pct", "freshness_days"}
+ALLOWED_CHECKS = {
+    "not_null",
+    "unique",
+    "accepted_values",
+    "range",
+    "regex",
+    "row_count_between",
+    "foreign_key",
+    "max_null_pct",
+    "freshness_days",
+}
 REQUIRED_KEYS = {"id", "table", "check", "severity"}
 
 
@@ -70,8 +80,56 @@ def validate_rule(rule: dict) -> None:
 
 
 def _run_one(rule: dict, tables: dict[str, pd.DataFrame], today: date | None) -> CheckResult:
-    # TODO (Buổi 5): cài đặt 9 loại check — prompt P5.2
-    raise NotImplementedError("TODO Buổi 5: _run_one")
+    check, params = rule["check"], rule.get("params") or {}
+    column = rule.get("column")
+
+    def result(failed, detail: str | None = None, found: bool = True) -> CheckResult:
+        failed = int(failed)  # numpy -> int, để ghi được dq_report.json
+        return CheckResult(
+            rule["id"],
+            rule["table"],
+            column,
+            check,
+            rule["severity"],
+            found and failed == 0,
+            failed,
+            detail or f"{failed} dòng vi phạm",
+        )
+
+    df = tables.get(rule["table"])
+    if df is None:
+        return result(0, "table not found", found=False)
+    lo, hi = params.get("min", float("-inf")), params.get("max", float("inf"))
+    if check == "row_count_between":
+        return result(not lo <= len(df) <= hi, f"rows={len(df)}")
+
+    target = params.get("column", column) if check == "freshness_days" else column
+    if target not in df.columns:
+        return result(0, "column not found", found=False)
+    s = df[target]
+    blank = s.isna() | (s.astype(str).str.strip() == "")
+
+    if check == "not_null":
+        return result(blank.sum())
+    if check == "unique":
+        return result(s.duplicated(keep=False).sum())
+    if check == "accepted_values":
+        return result((~s.astype(str).isin([str(v) for v in params["values"]])).sum())
+    if check == "range":
+        return result((~pd.to_numeric(s, errors="coerce").between(lo, hi)).sum())
+    if check == "regex":
+        return result(sum(not re.fullmatch(params["pattern"], str(x)) for x in s))
+    if check == "foreign_key":
+        return result((~s.isin(tables[params["ref_table"]][params["ref_column"]])).sum())
+    if check == "max_null_pct":
+        pct = 100 * blank.mean() if len(s) else 0.0
+        return result(pct > params["max_pct"], f"null_pct={pct:.2f}")
+    # freshness_days
+    latest = pd.to_datetime(s, errors="coerce").max()
+    if pd.isna(latest):
+        return result(1, "latest=None, lag_days=None")
+    lag = ((today or date.today()) - latest.date()).days
+    return result(lag > params["max_days"], f"latest={latest.date()}, lag_days={lag}")
 
 
 def run_checks(rules: list[dict], tables: dict[str, pd.DataFrame], today: date | None = None) -> dict:
@@ -79,13 +137,35 @@ def run_checks(rules: list[dict], tables: dict[str, pd.DataFrame], today: date |
         results = [_run_one(r, tables, today) for r in rules]
     except NotImplementedError:
         # starter: _run_one là TODO Buổi 5 -> chưa chấm được, nhưng không chặn pipeline/agent của Buổi 2-4.
-        return {"passed": True, "score": None, "total": len(rules), "errors": 0, "warnings": 0, "skipped": True,
-                "results": [{"rule_id": r.get("id"), "table": r.get("table"), "column": r.get("column"),
-                             "check": r.get("check"), "severity": r.get("severity"), "passed": None,
-                             "failed_rows": None, "detail": "chưa dry-run: rule engine là TODO Buổi 5"}
-                            for r in rules]}
+        return {
+            "passed": True,
+            "score": None,
+            "total": len(rules),
+            "errors": 0,
+            "warnings": 0,
+            "skipped": True,
+            "results": [
+                {
+                    "rule_id": r.get("id"),
+                    "table": r.get("table"),
+                    "column": r.get("column"),
+                    "check": r.get("check"),
+                    "severity": r.get("severity"),
+                    "passed": None,
+                    "failed_rows": None,
+                    "detail": "chưa dry-run: rule engine là TODO Buổi 5",
+                }
+                for r in rules
+            ],
+        }
     errors = [r for r in results if not r.passed and r.severity == "error"]
     warns = [r for r in results if not r.passed and r.severity == "warn"]
     score = round(100 * sum(r.passed for r in results) / len(results), 1) if results else 100.0
-    return {"passed": not errors, "score": score, "total": len(results),
-            "errors": len(errors), "warnings": len(warns), "results": [asdict(r) for r in results]}
+    return {
+        "passed": not errors,
+        "score": score,
+        "total": len(results),
+        "errors": len(errors),
+        "warnings": len(warns),
+        "results": [asdict(r) for r in results],
+    }

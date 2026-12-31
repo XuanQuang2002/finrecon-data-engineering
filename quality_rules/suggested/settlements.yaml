@@ -1,0 +1,63 @@
+# Rule do AI đề xuất từ profile settlements (Lab 5.3). Quyết định từng rule: xem RULE_REVIEW.md.
+status: REVIEWED
+rules:
+  - id: st_bank_ref_unique
+    table: stg_settlements
+    column: bank_ref
+    check: unique
+    severity: error
+    rationale: Mỗi dòng quyết toán có một mã tham chiếu ngân hàng riêng
+  - id: st_settle_date_format
+    table: stg_settlements
+    column: settle_date
+    check: regex
+    params: {pattern: "[0-9]{4}-[0-9]{2}-[0-9]{2}"}
+    severity: error
+    rationale: Ngày quyết toán phải theo dạng YYYY-MM-DD
+  - id: st_fee_non_negative
+    table: stg_settlements
+    column: fee_vnd
+    check: range
+    params: {min: 0}
+    severity: error
+    rationale: Phí không được âm
+  - id: st_daily_volume
+    table: stg_settlements
+    check: row_count_between
+    params: {min: 1000, max: 100000}
+    severity: warn
+    rationale: Khối lượng bất thường -> nghi thiếu file / nhân bản file
+  - id: recon_txn_unique
+    table: mart_reconciliation
+    column: txn_id
+    check: unique
+    severity: error
+    rationale: Grain 1 dòng / giao dịch, trùng sẽ sai tổng đối soát
+  - id: recon_result_accepted
+    table: mart_reconciliation
+    column: result
+    check: accepted_values
+    params: {values: [MATCHED, AMOUNT_MISMATCH, MISSING_IN_BANK, ORPHAN_IN_BANK]}
+    severity: error
+    rationale: Chỉ có 4 kết quả đối soát hợp lệ
+  # Ba rule dưới đây bị từ chối, không chép vào staging.yaml
+  - id: st_bank_ref_format
+    table: stg_settlements
+    column: bank_ref
+    check: regex
+    params: {pattern: "BR[0-9]{8}"}
+    severity: warn
+    rationale: 2385/2390 mã có dạng BR + 8 chữ số
+  - id: st_txn_fk
+    table: stg_settlements
+    column: txn_id
+    check: foreign_key
+    params: {ref_table: stg_transactions, ref_column: txn_id}
+    severity: warn
+    rationale: Giao dịch được quyết toán phải có ở gateway
+  - id: st_settle_freshness
+    table: stg_settlements
+    check: freshness_days
+    params: {column: settle_date, max_days: 2}
+    severity: warn
+    rationale: File quyết toán về theo lịch T+1
